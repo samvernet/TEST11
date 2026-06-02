@@ -1,34 +1,40 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Carte Le Beausset</title>
-    
-    <!-- MapLibre GL JS CSS -->
-    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
-    
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Carte – Le Beausset (polygones inclus)</title>
+    <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
     <style>
-        body {
-            margin: 0;
-            padding: 0;
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family: system-ui, sans-serif; }
+        #map { width:100%; height:100vh; }
+        .maplibregl-popup-content {
+            background:#2c3e50; color:#fff; border-radius:8px;
+            padding:10px 14px; font-weight:600; box-shadow:0 4px 15px rgba(0,0,0,0.3);
         }
-        #map {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            width: 100%;
+        .maplibregl-popup-tip { border-top-color:#2c3e50 !important; }
+        .maplibregl-popup-close-button { color:#fff; opacity:0.7; }
+        .info-msg {
+            position:absolute; top:20px; left:50%; transform:translateX(-50%);
+            background:rgba(0,0,0,0.7); color:#fff; padding:8px 20px; border-radius:30px;
+            font-size:0.9rem; pointer-events:none; opacity:0; transition:opacity 0.4s;
+            z-index:10;
         }
+        .info-msg.visible { opacity:1; }
     </style>
 </head>
 <body>
-    <div id="map"></div>
 
-    <!-- MapLibre GL JS -->
-    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-    
-    <script>
-        // Initialisation de la carte
+<div class="info-msg visible" id="infoMsg">⚠️ Vérifiez la projection de votre GeoJSON (EPSG:4326 recommandé)</div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+    (() => {
+        'use strict';
+
+        // Carte centrée sur Le Beausset (Var)
         const map = new maplibregl.Map({
             container: 'map',
             style: {
@@ -36,102 +42,132 @@
                 sources: {
                     'osm': {
                         type: 'raster',
-                        tiles: [
-                            'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png'
-                        ],
+                        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
                         tileSize: 256,
-                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+                        maxzoom: 19
                     }
                 },
                 layers: [{
-                    id: 'osm',
+                    id: 'osm-layer',
                     type: 'raster',
-                    source: 'osm',
-                    minzoom: 0,
-                    maxzoom: 19
+                    source: 'osm'
                 }]
             },
-            center: [5.8, 43.2], // Coordonnées approximatives du Beausset
-            zoom: 12
+            center: [5.798, 43.227],
+            zoom: 14
         });
 
-        // Attendre que la carte soit chargée
-        map.on('load', function() {
-            // Charger le fichier GeoJSON local
-            fetch('LeBeausset.geojson')
-                .then(response => response.json())
-                .then(data => {
-                    // Ajouter la source de données
-                    map.addSource('beausset-data', {
-                        type: 'geojson',
-                        data: data
-                    });
+        const infoEl = document.getElementById('infoMsg');
 
-                    // Ajouter une couche pour afficher les points en rouge
-                    map.addLayer({
-                        id: 'beausset-points',
-                        type: 'circle',
-                        source: 'beausset-data',
-                        paint: {
-                            'circle-radius': 8,
-                            'circle-color': '#ff0000',
-                            'circle-stroke-color': '#ffffff',
-                            'circle-stroke-width': 2
-                        }
-                    });
+        map.on('load', () => {
 
-                    // Ajuster la vue pour afficher tous les points
-                    const bounds = new maplibregl.LngLatBounds();
-                    data.features.forEach(feature => {
-                        if (feature.geometry.type === 'Point') {
-                            bounds.extend(feature.geometry.coordinates);
-                        }
-                    });
-                    
-                    if (!bounds.isEmpty()) {
-                        map.fitBounds(bounds, { padding: 50 });
-                    }
+            // ─── Ajout de la source GeoJSON ───
+            map.addSource('lebeausset', {
+                type: 'geojson',
+                data: 'LeBeausset.geojson'
+            });
 
-                    // Créer une popup
-                    const popup = new maplibregl.Popup({
-                        closeButton: true,
-                        closeOnClick: true
-                    });
+            // ─── Couche pour les polygones (remplissage) ───
+            map.addLayer({
+                id: 'polygones-fill',
+                type: 'fill',
+                source: 'lebeausset',
+                filter: ['==', '$type', 'Polygon'],   // uniquement les polygones
+                paint: {
+                    'fill-color': '#e74c3c',
+                    'fill-opacity': 0.4,
+                    'fill-outline-color': '#c0392b'
+                }
+            });
 
-                    // Gérer le clic sur les points
-                    map.on('click', 'beausset-points', function(e) {
-                        const coordinates = e.features[0].geometry.coordinates.slice();
-                        const nom = e.features[0].properties.Nom || 'Non renseigné';
+            // ─── Couche pour les contours des polygones (facultatif) ───
+            map.addLayer({
+                id: 'polygones-line',
+                type: 'line',
+                source: 'lebeausset',
+                filter: ['==', '$type', 'Polygon'],
+                paint: {
+                    'line-color': '#c0392b',
+                    'line-width': 2
+                }
+            });
 
-                        // S'assurer que si la carte est zoomée, le popup apparaît au bon endroit
-                        while (Math.abs(e.lngLat.lng - coordinates[0]) > 180) {
-                            coordinates[0] += e.lngLat.lng > coordinates[0] ? 360 : -360;
-                        }
+            // ─── Couche pour les lignes ───
+            map.addLayer({
+                id: 'lignes',
+                type: 'line',
+                source: 'lebeausset',
+                filter: ['==', '$type', 'LineString'],
+                paint: {
+                    'line-color': '#f39c12',
+                    'line-width': 3
+                }
+            });
 
-                        popup.setLngLat(coordinates)
-                            .setHTML(`<h3>${nom}</h3>`)
-                            .addTo(map);
-                    });
+            // ─── Couche pour les points (sphères rouges) ───
+            map.addLayer({
+                id: 'points',
+                type: 'circle',
+                source: 'lebeausset',
+                filter: ['==', '$type', 'Point'],
+                paint: {
+                    'circle-color': '#e74c3c',
+                    'circle-radius': 8,
+                    'circle-stroke-width': 2,
+                    'circle-stroke-color': '#fff'
+                }
+            });
 
-                    // Changer le curseur au survol
-                    map.on('mouseenter', 'beausset-points', function() {
-                        map.getCanvas().style.cursor = 'pointer';
-                    });
+            // ─── Popup au clic pour toutes les entités ───
+            const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false });
 
-                    map.on('mouseleave', 'beausset-points', function() {
-                        map.getCanvas().style.cursor = '';
-                    });
-                })
-                .catch(error => {
-                    console.error('Erreur lors du chargement du fichier GeoJSON:', error);
-                    alert('Erreur: Impossible de charger LeBeausset.geojson. Vérifiez que le fichier existe dans le même dossier.');
+            map.on('click', (e) => {
+                // On interroge toutes les couches sauf le fond OSM
+                const features = map.queryRenderedFeatures(e.point, {
+                    layers: ['polygones-fill', 'polygones-line', 'lignes', 'points']
                 });
-        });
+                if (!features.length) return;
 
-        // Ajouter les contrôles de navigation
-        map.addControl(new maplibregl.NavigationControl());
-    </script>
+                const feature = features[0];
+                const props = feature.properties || {};
+                const nom = props.Nom || props.nom || 'Sans nom';
+                const type = feature.geometry.type;
+
+                // Construction du contenu de la popup
+                let emoji = '📍';
+                if (type === 'Polygon') emoji = '🔲';
+                else if (type === 'LineString') emoji = '〰️';
+
+                popup.setLngLat(e.lngLat)
+                     .setHTML(`<span>${emoji} <strong>${nom}</strong></span>`)
+                     .addTo(map);
+            });
+
+            // ─── Curseur ───
+            map.on('mouseenter', ['polygones-fill', 'polygones-line', 'lignes', 'points'], () => {
+                map.getCanvas().style.cursor = 'pointer';
+            });
+            map.on('mouseleave', ['polygones-fill', 'polygones-line', 'lignes', 'points'], () => {
+                map.getCanvas().style.cursor = '';
+            });
+
+            // ─── Gestion des erreurs ───
+            map.on('sourcedataerror', (e) => {
+                if (e.sourceId === 'lebeausset') {
+                    infoEl.textContent = '❌ Erreur de chargement du fichier LeBeausset.geojson (vérifiez son chemin et sa projection)';
+                    infoEl.style.background = 'rgba(180,40,40,0.9)';
+                    infoEl.classList.add('visible');
+                }
+            });
+
+            // Suppression du message d'info au bout de 5 secondes
+            setTimeout(() => {
+                infoEl.classList.remove('visible');
+            }, 6000);
+        });
+    })();
+</script>
+
 </body>
 </html>
